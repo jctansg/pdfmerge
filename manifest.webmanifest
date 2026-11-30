@@ -1,0 +1,18 @@
+{
+  "name": "PDF Merge",
+  "short_name": "PDF Merge",
+  "description": "Merge multiple PDFs into one file, reorder and rotate pages, and remove unwanted pages — all locally in your browser. Free, private, no uploads or accounts.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f3ec",
+  "theme_color": "#d9482b",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
