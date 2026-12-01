@@ -43,14 +43,22 @@ applyStaticI18n();
   let files = [];
   let uid = 0; // counter so every uploaded file gets a unique id
 
-  // Show a small notification that disappears after ~3 seconds.
+  /**
+   * Show a small toast notification that auto-hides after ~3.2s.
+   * * @param {string} msg - text shown in the toast
+   * * Side effect: resets any pending hide timer (toast._t).
+   */
   function showToast(msg) {
     toast.textContent = msg;
     toast.classList.add('show');
     clearTimeout(toast._t); // cancel any toast timer already running
     toast._t = setTimeout(() => toast.classList.remove('show'), 3200);
   }
-  // Show/hide the "working…" status pill, optionally updating its text.
+  /**
+   * Toggle the "working…" status pill, optionally updating its label.
+   * * @param {boolean} on - whether the pill is visible
+   * * @param {string} [text] - new status text; previous text kept when omitted
+   */
   function setStatus(on, text) {
     status.classList.toggle('visible', on);
     if (text) statusText.textContent = text;
@@ -71,7 +79,12 @@ applyStaticI18n();
   ['dragleave', 'drop'].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.remove('dragover'); }));
   dropzone.addEventListener('drop', e => { addFiles(e.dataTransfer.files); });
 
-  // Take a list of dropped/picked files, keep only PDFs, and load each one.
+  /**
+   * Filter a dropped/picked FileList down to PDFs and load each one.
+   * * Files are loaded sequentially so the status message stays accurate.
+   * * @param {FileList|File[]} fileList - candidate files
+   * * Side effect: pushes onto `files`, shows toast/status, calls renderAll().
+   */
   async function addFiles(fileList) {
     const pdfs = [...fileList].filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
     if (!pdfs.length) { showToast(t('toast.noPdfs')); return; }
@@ -80,14 +93,26 @@ applyStaticI18n();
     renderAll(); // redraw the page list once everything is loaded
   }
 
-  // Helper: pull the first capture group out of a regex match, or null.
+  /**
+   * Return the first capture group of a regex match, trimmed, or null.
+   * * @param {string} xmp - XMP metadata string to search
+   * * @param {RegExp} re - regex containing one capture group
+   * * @returns {string|null}
+   */
   function xmpGet(xmp, re) {
     const m = String(xmp).match(re);
     return m ? m[1].trim() : null;
   }
 
-  // Detect declared PDF version (header) and standard (XMP metadata).
-  // Note: XMP is self-declared — a file claiming PDF/A may not be conformant.
+  /**
+   * Detect declared PDF version (from the "%PDF-x.y" header) and
+   * * self-declared standards (PDF/A, PDF/X, PDF/UA, PDF/VT, PDF/E)
+   * * parsed out of the XMP metadata stream.
+   * * Note: XMP is self-declared — a file claiming PDF/A may not be conformant.
+   * * @param {ArrayBuffer} buf - raw PDF bytes
+   * * @param {object} pdfDoc - PDF.js document (used for getMetadata)
+   * * @returns {Promise<{version: string|null, standard: string|null}>}
+   */
   async function detectPdfInfo(buf, pdfDoc) {
     const info = { version: null, standard: null };
     try {
@@ -121,8 +146,14 @@ applyStaticI18n();
     return info;
   }
 
-  // Load one PDF file: parse it with BOTH libraries (pdf-lib for editing,
-  // PDF.js for rendering), detect its version/standard, and store it.
+  /**
+   * Load one PDF file: parse it with BOTH libraries — pdf-lib for building the
+   * * merged output and PDF.js for rendering thumbnails — then detect its
+   * * version/standard and store a file record in `files`.
+   * * @param {File} file - the PDF File object to load
+   * * @returns {Promise<void>} resolves even on failure; shows a toast instead
+   * * Side effect: pushes onto `files`, toggles the status pill.
+   */
   async function loadFile(file) {
     setStatus(true, t('status.loading', { name: file.name }));
     try {
@@ -153,14 +184,28 @@ applyStaticI18n();
   // Shape: { type: 'file'|'page', file, idx? }
   let dragData = null;
 
-  // Remove every temporary "drop here" slot indicator from the page list.
+  /**
+   * Remove every temporary "drop here" slot indicator from the page list.
+   * * @returns {void}
+   * * Side effect: removes .drop-slot nodes and clears fileGroups._drop.
+   */
   function clearDropIndicators() {
     fileGroups.querySelectorAll('.drop-slot').forEach(el => el.remove());
     fileGroups._drop = null;
   }
 
-  // Move one page entry from one file's list to a position in another
-  // (or the same) file's list. If a file loses its last page, remove it.
+  /**
+   * Move one page entry within/across files' entry lists.
+   * * Compensates the target index when removing before it in the same list,
+   * * treats same-position drops as a no-op, and drops a file whose last page
+   * * was moved away.
+   * * @param {object} src - source file record
+   * * @param {number} si - index of the entry inside src.entries
+   * * @param {object} dst - destination file record
+   * * @param {number} di - insertion index inside dst.entries
+   * * @returns {void}
+   * * Side effect: mutates src.entries/dst.entries; may remove src from `files`.
+   */
   function movePageEntry(src, si, dst, di) {
     let idx = di;
     // Removing an item before the target shifts the target index down by one.
@@ -171,7 +216,13 @@ applyStaticI18n();
     if (src !== dst && src.entries.length === 0) files = files.filter(x => x !== src);
   }
 
-  // Move a whole file to a new position in the files array.
+  /**
+   * Move a whole file record to a new position in the `files` array.
+   * * @param {object} srcFile - file record to move
+   * * @param {number} insertIndex - target position in `files`
+   * * @returns {void}
+   * * Side effect: reorders `files`; no-op when srcFile isn't loaded.
+   */
   function applyFileMove(srcFile, insertIndex) {
     const fi = files.indexOf(srcFile);
     if (fi < 0) return;
@@ -181,7 +232,13 @@ applyStaticI18n();
     files.splice(at, 0, mv); // …and re-insert at the target position
   }
 
-  // Create the dashed "Drop here" placeholder shown while dragging.
+  /**
+   * Create the dashed "Drop here" placeholder shown while dragging.
+   * * @param {'page'|'file'} kind - what kind of drop this slot accepts
+   * * @param {number} index - insertion index the slot represents
+   * * @param {string} label - visible text inside the slot
+   * * @returns {HTMLElement} the slot element; drop target stored on _dropInfo
+   */
   function makeDropSlot(kind, index, label) {
     const slot = document.createElement('div');
     slot.className = 'drop-slot' + (kind === 'file' ? ' drop-slot-file' : '');
@@ -190,8 +247,13 @@ applyStaticI18n();
     return slot;
   }
 
-  // Rebuild the whole file/page list UI from scratch whenever files change.
-  // (Simple approach: wipe and recreate — fine for the small lists we handle.)
+  /**
+   * Rebuild the whole file/page list UI from scratch whenever `files` changes.
+   * * Wipe-and-recreate is fine for the small lists this app handles.
+   * * @returns {void}
+   * * Side effect: rewrites fileGroups/pageCount/toolbar DOM and recomputes
+   * * the kept/total merge summary; `seq` numbers kept pages in merge order.
+   */
   function renderAll() {
     const hasFiles = files.length > 0;
     toolbar.classList.toggle('visible', hasFiles);
@@ -326,13 +388,24 @@ applyStaticI18n();
     renderAll();
   });
 
-  // Escape user-controlled text before inserting it into HTML,
-  // so a filename like "<img onerror=…>.pdf" can't inject markup.
+  /**
+   * Escape user-controlled text before inserting it into HTML, so a filename
+   * * like "<img onerror=…>.pdf" can't inject markup.
+   * * @param {string} s - raw text to escape
+   * * @returns {string} HTML-safe string
+   */
   function escapeHtml(s) { return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
-  // Render a page to a PNG data-URL thumbnail, cached per page+rotation.
-  // entry.thumbs is a small cache object so re-renders (e.g. after rotating)
-  // don't have to re-render unchanged pages.
+  /**
+   * Render a page to a PNG data-URL thumbnail, cached per page+rotation in
+   * * entry.thumbs so re-renders (e.g. after rotating) skip unchanged pages.
+   * * User rotation is baked into a second canvas, filled with the theme's
+   * * thumbnail background so rotated corners aren't black.
+   * * @param {object} f - file record (uses f.pdfDoc)
+   * * @param {object} entry - page entry ({pageIdx, rotation, thumbs})
+   * * @param {number} [px=320] - target longest-side size in px (scale capped at 2×)
+   * * @returns {Promise<string|null>} PNG data-URL, or null on render failure
+   */
   async function renderThumb(f, entry, px = 320) {
     entry.thumbs = entry.thumbs || {};
     const key = `${px}r${entry.rotation || 0}`;
@@ -372,7 +445,15 @@ applyStaticI18n();
     }
   }
 
-  // Build one draggable page card: thumbnail, page number badge, rotation badge.
+  /**
+   * Build one draggable page card: thumbnail, page-number badge, rotation badge.
+   * * Clicking opens the detail dialog; dragging moves the page within/across files.
+   * * @param {object} f - file record the page belongs to
+   * * @param {object} entry - page entry ({pageIdx, rotation, deleted})
+   * * @param {number} idx - index of entry inside f.entries
+   * * @param {number} ord - 1-based merge-order number (0 when deleted)
+   * * @returns {HTMLElement} the card element
+   */
   function buildPageCard(f, entry, idx, ord) {
     const card = document.createElement('div');
     card.className = 'page-card' + (entry.deleted ? ' deleted' : '') + (entry.rotation ? ' rotated' : '');
@@ -384,7 +465,11 @@ applyStaticI18n();
     wrap.innerHTML = '<div class="spinner"></div>'; // placeholder while rendering
     card.appendChild(wrap);
 
-    // Once the thumbnail is ready, swap the spinner for the actual image.
+    /**
+     * Swap the spinner placeholder for the rendered thumbnail image.
+     * * @param {string} src - PNG data-URL
+     * * Side effect: rewrites the .thumb-wrap contents.
+     */
     const showThumb = (src) => {
       wrap.innerHTML = '';
       const img = document.createElement('img');
@@ -426,7 +511,14 @@ applyStaticI18n();
   }
 
   /* ---------- Merge ---------- */
-  // Build the final PDF: copy every kept page, in order, into one document.
+  /**
+   * Build the final merged PDF: copy every kept page, in `files`/`entries`
+   * * order, into one new document, stacking the user's rotation on top of
+   * * each page's existing rotation.
+   * * @returns {Promise<Uint8Array>} serialized PDF bytes
+   * * Side effect: flattens each source doc's form fields (mutates libDoc)
+   * * so fields from different files don't collide.
+   */
   async function mergePdf() {
     const out = await PDFDocument.create(); // brand-new empty PDF
     out.setProducer('pdf-toolkit (pdf-lib)');
@@ -458,7 +550,11 @@ applyStaticI18n();
   const dlgDelete = document.getElementById('dlgDelete');
   let dlgCtx = null; // which file+page the dialog is currently editing
 
-  // Update the dialog's text and button styles to match the page's state.
+  /**
+   * Update the dialog's text and button styles to match the page's current state.
+   * * Requires dlgCtx set by openPageDialog.
+   * * @returns {void}
+   */
   function refreshDlg() {
     const { f, entry } = dlgCtx;
     dlgDelete.textContent = t(entry.deleted ? 'dlg.restore' : 'dlg.delete');
@@ -468,7 +564,14 @@ applyStaticI18n();
     dlgMeta.textContent = `${f.name}${dims}${entry.deleted ? t('dlg.deletedMark') : ''}`;
   }
 
-  // Open the dialog for a page: show a big preview and its metadata.
+  /**
+   * Open the page dialog for a page: show a big preview and its metadata.
+   * * @param {object} f - file record the page belongs to
+   * * @param {object} entry - page entry being edited
+   * * @returns {Promise<void>}
+   * * Side effect: shows pageDialog and sets dlgCtx; asynchronously fills in
+   * * the high-res preview and the page's point dimensions (entry._dims).
+   */
   async function openPageDialog(f, entry) {
     dlgCtx = { f, entry };
     dlgKicker.textContent = t('dlg.kicker');
@@ -491,6 +594,11 @@ applyStaticI18n();
     if (dlgCtx && !pageDialog.hidden) refreshDlg();
   }
 
+  /**
+   * Hide the page dialog and clear the current edit context.
+   * * @returns {void}
+   * * Side effect: sets pageDialog.hidden and dlgCtx = null.
+   */
   function closePageDialog() {
     pageDialog.hidden = true;
     dlgCtx = null;
@@ -549,7 +657,11 @@ applyStaticI18n();
   // --- Light/dark theme toggle ---
   const themeToggle = document.getElementById('themeToggle');
 
-  // Keep the button's label/tooltip in sync with the current theme.
+  /**
+   * Keep the theme toggle's aria-label and tooltip in sync with the
+   * * current theme (dark → offers "switch to light", and vice versa).
+   * * @returns {void}
+   */
   function syncThemeLabel() {
     const dark = document.documentElement.dataset.theme === 'dark';
     themeToggle.setAttribute('aria-label', dark ? t('theme.toLight') : t('theme.toDark'));
@@ -579,6 +691,11 @@ applyStaticI18n();
     const langFull = langBtn.querySelector('.lang-full');
     const langCode = langBtn.querySelector('.lang-code');
     const curFile = location.pathname.split('/').pop() || 'index.html';
+    /**
+     * Highlight the menu item matching the current HTML file and update the
+     * * button face with its full name and short language code.
+     * * @returns {void}
+     */
     const markLang = () => {
       langItems.forEach(li => {
         const on = li.dataset.value === curFile;
@@ -586,6 +703,10 @@ applyStaticI18n();
         if (on) { langFull.textContent = li.dataset.full; langCode.textContent = li.dataset.code; }
       });
     };
+    /**
+     * Close the language menu and reset the button's aria-expanded state.
+     * * @returns {void}
+     */
     const closeLang = () => { langMenu.hidden = true; langBtn.setAttribute('aria-expanded', 'false'); };
     markLang();
     langBtn.addEventListener('click', e => {
@@ -622,6 +743,11 @@ applyStaticI18n();
   const contactStatus = document.getElementById('contactStatus');
   const cfSend = document.getElementById('cfSend');
 
+  /**
+   * Hide the contact sheet dialog.
+   * @returns {void}
+   * Side effect: sets contactSheet.hidden = true (no-op when absent).
+   */
   function closeContact(){ if (contactSheet) contactSheet.hidden = true; }
   contactBtns.forEach(btn => btn.addEventListener('click', () => {
     if (!contactSheet) return;
@@ -636,6 +762,12 @@ applyStaticI18n();
   if (contactForm) contactForm.addEventListener('submit', async ev => {
     ev.preventDefault();
     if (cfSend.disabled) return;
+    /**
+     * Render a status message inside the contact sheet.
+     * * @param {string} msg - message text (already localized)
+     * * @param {boolean} ok - true for success styling, false for error styling
+     * * Side effect: unhides #contactStatus and sets its class.
+     */
     const status = (msg, ok) => {
       contactStatus.hidden = false;
       contactStatus.textContent = msg;
