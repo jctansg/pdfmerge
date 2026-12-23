@@ -1,7 +1,7 @@
 /*
  * Service worker — PDF Merge PWA
  * Cache-first for CDN assets, network-first for same-origin files.
- * Cache name: pdf-merge-v1.
+ * Cache name: pdf-merge-v2.
  * CDN hosts allowed: cdn.jsdelivr.net, cdnjs.cloudflare.com,
  * fonts.googleapis.com, fonts.gstatic.com.
  */
@@ -11,7 +11,7 @@
 // the page itself plus CDN-hosted libraries — is in the Cache API, so the
 // apps keep working with no internet connection.
 
-const CACHE = 'pdf-merge-v1';
+const CACHE = 'pdf-merge-v2';
 
 // Origins we treat as immutable CDN assets (versioned URLs, safe to cache
 // aggressively). Covers jsDelivr, cdnjs, and Google Fonts.
